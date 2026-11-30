@@ -64,6 +64,7 @@ details .details-body ul { margin: 3px 0; padding-inline-start: 21px; }
 .day-heading { padding: 10px 12px 7px; background: var(--wash); }
 .day-heading .date { color: var(--red-dark); font-weight: 680; margin-right: 8px; white-space: nowrap; }
 .day-heading h3 { display: inline; }
+.day-context { padding: 0 12px 7px; background: var(--wash); }
 .session-copy { margin-top: 4px; }
 .basis { margin-top: 7px; gap: 6px 13px; }
 .basis label, .session-log label { display: inline-flex; align-items: center; gap: 6px; }
@@ -84,6 +85,13 @@ tbody tr:nth-child(even) > * { background: #fafafb; }
 .plan-table .record { width: 8.8%; }
 .plan-table output { display: block; }
 .plan-table input { width: 100%; text-align: center; }
+.reps-input { display: flex; align-items: stretch; gap: 2px; }
+.plan-table .reps-input input { flex: 1; min-width: 0; width: 0; padding-inline: 2px; }
+.reps-input button { flex: none; padding: 0 6px; min-height: 31px; }
+.record-toggle { margin-inline-start: 8px; }
+.record-table .actual-weight { width: 27%; }
+.record-table .actual-sets { width: 31%; }
+.record-table th, .record-table td { overflow-wrap: anywhere; }
 .plan-table .exercise-note { display: block; font-weight: 400; margin-top: 2px; color: var(--muted); font-size: 12px; }
 .plan-table .test-load, .plan-table .weight { font-weight: 700; }
 .plan-table .load-note { display: block; font-size: 11px; line-height: 1.4; font-weight: 430; color: var(--muted); }
@@ -150,6 +158,8 @@ footer { color: var(--muted); padding-top: 4px; padding-bottom: 16px; font-size:
   .plan-table td:nth-child(n+5):nth-child(-n+8),
   .overview-table td:nth-child(n+2):nth-child(-n+5) { grid-column: span 3; }
   .plan-table td:nth-child(n+5):nth-child(-n+8) { border-top: 1px solid var(--grid); }
+  .plan-table td:nth-child(6) { grid-column: span 2; }
+  .plan-table td:nth-child(7) { grid-column: span 4; }
   .plan-table :is(input, select) {
     width: 100%;
     min-width: 0;
@@ -164,6 +174,7 @@ footer { color: var(--muted); padding-top: 4px; padding-bottom: 16px; font-size:
     padding-top: 0;
   }
   .plan-table .assessment select { width: auto; min-width: 82px; }
+  .reps-input button { min-width: 26px; min-height: 44px; }
   .plan-table td.assessment-empty { display: none; }
   .details-body { overflow-wrap: anywhere; }
 }
@@ -197,7 +208,7 @@ footer { color: var(--muted); padding-top: 4px; padding-bottom: 16px; font-size:
       <span class="date-status" id="date-status" role="status" aria-live="polite">正在获取日期…</span>
       <button id="today" type="button" hidden>返回今日</button>
     </div>
-    <div class="actions"><button id="save-file" class="primary" type="button">下载含记录的副本</button></div>
+  <div class="actions"><button id="expand-records" type="button" aria-pressed="false">展开全部</button><button id="save-file" class="primary" type="button">下载含记录的副本</button></div>
   </div>
   <p id="status" class="status" role="status" aria-live="polite"></p>
   <noscript><p>请启用 JavaScript 以显示训练表、计算重量和保存记录。</p></noscript>
@@ -448,8 +459,8 @@ function save() {
   }
 }
 
-function numField(id, field, label, {value, scope = "record", min, max, step = "any"}) {
-  return `<input type="number" inputmode="${step === 1 ? "numeric" : "decimal"}" aria-label="${html(label)}" data-scope="${scope}" data-key="${html(id)}" data-field="${field}" min="${min}" max="${max}" step="${step}" value="${html(value)}" autocomplete="off">`;
+function numField(id, field, label, {value, scope = "record", min, max, step = "any", placeholder = ""}) {
+  return `<input type="number" inputmode="${step === 1 ? "numeric" : "decimal"}" aria-label="${html(label)}" data-scope="${scope}" data-key="${html(id)}" data-field="${field}" min="${min}" max="${max}" step="${step}" value="${html(value)}" placeholder="${html(placeholder)}" autocomplete="off">`;
 }
 
 function selector(id, field, label, value, options, scope = "record") {
@@ -468,8 +479,12 @@ function rowCells(original, day, mode) {
   const intensity = archived ? row.display : row.gate ? "≤" + row.cap
     : row.display ?? (row.cap == null ? "—" : "≤" + row.cap);
   const assessment = row.anchor || row.test || original.anchor;
-  const logField = (field, label, min, max, step) =>
-    numField(id, field, name + " " + label, {value: log[field], min, max, step});
+  const logField = (field, label, min, max, step) => {
+    const defaultRpe = field === "last" && !row.family ? "5" : "";
+    return numField(id, field, name + " " + label, {
+      value: log[field] === "" ? defaultRpe : log[field] ?? defaultRpe, min, max, step, placeholder: defaultRpe
+    });
+  };
   const displayStatus = !row.sets ? "休息" : `${row.sets} × ${repsLabel}${optional ? "（可选）" : ""}`;
   return `<tr id="row-${id}" role="row"><th scope="row" role="rowheader">${html(name)}${row.note ? `<span class="exercise-note">${html(row.note)}</span>` : ""}</th>
     <td role="cell" data-label="组×次">${displayStatus}</td>
@@ -477,10 +492,58 @@ function rowCells(original, day, mode) {
     <td role="cell" id="load-${id}" data-label="建议 kg"></td>
     <td role="cell" data-label="实做 kg">${logField("kg", "实际 kg", 0, 650)}</td>
     <td role="cell" data-label="实做组数">${logField("sets", "实做组数", 0, 20, 1)}</td>
-    <td role="cell" data-label="实做次数"><input type="text" aria-label="${html(name)} 每组实做次数" data-scope="record" data-key="${id}" data-field="reps" value="${html(log.reps)}" inputmode="text" autocomplete="off"></td>
-    <td role="cell" data-label="末组 RPE">${logField("last", "实际末组 RPE", 1, 10, 0.5)}</td>
+    <td role="cell" data-label="实做次数"><div class="reps-input"><input type="text" aria-label="${html(name)} 每组实做次数" data-scope="record" data-key="${id}" data-field="reps" value="${html(log.reps)}" inputmode="numeric" autocomplete="off"><button type="button" data-reps-separator aria-label="插入逐组次数分隔符">/</button></div></td>
+    <td role="cell" data-label="末组 RPE">${logField("last", row.family ? "实际末组 RPE" : "实际末组 RPE（留空为 5）", 1, 10, 0.5)}</td>
     <td role="cell" class="${assessment ? "assessment" : "assessment-empty"}" data-label="动作判定">${assessment ? selector(id, "form", name + " 动作判定", log.form,
       [["", "待记"], ["ok", "合格"], ["bad", "未达标"]]) : "—"}</td></tr>`;
+}
+
+const recordViews = new Map();
+let allRecordsExpanded = false;
+let recordDate = domDate(new Date());
+
+function recordedRows(day) {
+  return day.rows.flatMap((row) => {
+    const log = state.records[day.id + "-" + row.id];
+    if (!log || ![log.kg, log.sets, log.reps].some((value) => String(value ?? "").trim())) return [];
+    return [{name: row.name.replace(/ 最低 .*$/, ""), log}];
+  });
+}
+
+function formatRecordedSets(log) {
+  const reps = String(log.reps ?? "").trim().replace(/\s*[/／,，、]\s*/g, "/");
+  const sets = String(log.sets ?? "").trim();
+  if (!reps) return sets ? sets + " × —" : "—";
+  const perSet = reps.split("/");
+  if (!perSet.every((value) => /^\d+$/.test(value))) return [sets, reps].filter(Boolean).join(" × ");
+  const count = sets || (perSet.length > 1 ? String(perSet.length) : "—");
+  const sameReps = perSet.every((value) => value === perSet[0]);
+  return count + " × " + (sameReps ? perSet[0] : reps);
+}
+
+function refreshRecordViews() {
+  for (const day of program.sessions) {
+    const rows = day.date <= recordDate ? recordedRows(day) : [];
+    const expandable = rows.length > 0;
+    const expanded = !expandable || (recordViews.get(day.id) ?? (allRecordsExpanded || day.date === recordDate));
+    const toggle = element("toggle-" + day.id);
+    const summary = element("record-" + day.id);
+    toggle.hidden = !expandable;
+    toggle.textContent = expanded ? "收起详情" : "展开详情";
+    toggle.setAttribute("aria-expanded", String(expanded));
+    element("detail-" + day.id).hidden = !expanded;
+    summary.hidden = expanded;
+    if (!expanded) {
+      summary.innerHTML = `<table class="record-table" aria-label="已记录的实做训练"><colgroup><col><col class="actual-weight"><col class="actual-sets"></colgroup>
+        <thead><tr><th scope="col">动作</th><th scope="col">实做重量</th><th scope="col">实做组×次</th></tr></thead>
+        <tbody>${rows.map(({name, log}) => `<tr><th scope="row">${html(name)}</th>
+          <td>${finite(log.kg) ? html(log.kg) + " kg" : "—"}</td>
+          <td>${html(formatRecordedSets(log))}</td></tr>`).join("")}</tbody></table>`;
+    }
+  }
+  const toggleAll = element("expand-records");
+  toggleAll.textContent = allRecordsExpanded ? "恢复简洁显示" : "展开全部";
+  toggleAll.setAttribute("aria-pressed", String(allRecordsExpanded));
 }
 
 function sessionCard(day) {
@@ -497,7 +560,10 @@ function sessionCard(day) {
   ];
   return `<section class="day" id="${day.id}" tabindex="-1" aria-labelledby="${day.id}-title">
     <div class="day-heading"><time class="date" datetime="${day.date}">${dateText(day.date)} · ${html(day.dayLabel)}</time><h3 id="${day.id}-title">${html(day.title)}</h3>
-    <p class="session-copy">${html(mode === "pivot" ? day.pivotCopy ?? day.copy : day.copy)}</p>
+    <button class="record-toggle" id="toggle-${day.id}" type="button" data-record-view="${day.id}" aria-controls="detail-${day.id}" hidden>展开详情</button></div>
+    <div id="record-${day.id}" hidden></div>
+    <div id="detail-${day.id}">
+    <div class="day-context"><p class="session-copy">${html(mode === "pivot" ? day.pivotCopy ?? day.copy : day.copy)}</p>
     ${perDayInput && !day.archived ? `<div class="basis">${perDayInput}</div>` : ""}</div>
     <div class="table-scroll"><table class="plan-table" role="table" aria-label="${html(day.title)}训练明细">
     <colgroup><col class="exercise"><col class="scheme"><col class="intensity"><col class="load"><col class="record"><col class="record"><col class="record"><col class="record"><col class="record"></colgroup>
@@ -509,7 +575,7 @@ function sessionCard(day) {
       `<label>${label}${numField(day.id, field, label, {value: variables[field], scope: "daily", min, max, step})}</label>`).join("")}
       <span class="muted">疲劳 0 无，1 轻，2 明显，3 影响动作</span></div>
     <label for="note-${day.id}">首组 RPE、逐组变重或动作备注</label>
-    <textarea id="note-${day.id}" data-scope="daily" data-key="${day.id}" data-field="note" rows="2">${html(variables.note)}</textarea></details></section>`;
+    <textarea id="note-${day.id}" data-scope="daily" data-key="${day.id}" data-field="note" rows="2">${html(variables.note)}</textarea></details></div></section>`;
 }
 
 function renderWeeks() {
@@ -529,6 +595,7 @@ function renderWeeks() {
   for (const id of openNotes) {
     if (element(id)) element(id).open = true;
   }
+  refreshRecordViews();
 }
 
 function displayWeight(row, day, output) {
@@ -571,7 +638,8 @@ function updateSuggestions() {
       const id = day.id + "-" + row.id;
       const tile = element("load-" + id);
       tile.innerHTML = displayWeight(row, day, loadSuggestion(row, day, program, state));
-      const rpe = state.records[id]?.last;
+      const log = state.records[id];
+      const rpe = finite(log?.last) ? log.last : (log && !row.family ? 5 : "");
       const above = row.cap != null && finite(rpe) && Number(rpe) > row.cap;
       element("row-" + id).cells[7].classList.toggle("over", above);
     }
@@ -652,6 +720,10 @@ async function locateToday({forceScroll = false, respectAnchor = false} = {}) {
   try {
     const serverDate = await getDateFromServer();
     const date = domDate(serverDate ?? new Date());
+    if (recordDate !== date) {
+      recordDate = date;
+      refreshRecordViews();
+    }
     const scroll = forceScroll || date !== checkedDate && !(respectAnchor && location.hash);
     const result = locateSession(date, scroll);
     element("date-status").textContent = `${date} 北京时间 · ${result}${serverDate ? "" : " · 设备时间"}`;
@@ -693,6 +765,27 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") void locateToday();
 });
 element("save-file").addEventListener("click", downloadCopy);
+element("expand-records").addEventListener("click", () => {
+  allRecordsExpanded = !allRecordsExpanded;
+  recordViews.clear();
+  refreshRecordViews();
+});
+element("weeks").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.matches("[data-reps-separator]")) {
+    const field = button.previousElementSibling;
+    field.focus();
+    field.setRangeText("/", field.selectionStart, field.selectionEnd, "end");
+    field.dispatchEvent(new Event("input", {bubbles: true}));
+  } else if (button.dataset.recordView) {
+    recordViews.set(button.dataset.recordView, button.getAttribute("aria-expanded") !== "true");
+    refreshRecordViews();
+  }
+});
+element("weeks").addEventListener("change", (event) => {
+  if (event.target.dataset.scope === "record") refreshRecordViews();
+});
 element("weeks").addEventListener("input", (event) => {
   const field = event.target;
   const {scope, key, field: name} = field.dataset;
